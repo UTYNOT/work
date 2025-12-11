@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Heat Cube Visualization</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+    <div id="container">
+        <canvas id="canvas"></canvas>
+        <div id="controls">
+            <h2>Heat Cube Controls</h2>
+            
+            <div class="control-group">
+                <label>Simulation Time:</label>
+                <div id="simulation-time" style="font-size: 16px; font-weight: bold; color: #2a5298; margin: 10px 0;">
+                    0.0 seconds
+                </div>
+            </div>
+            
+            <div class="control-group">
+                <label for="cubeSize">Cube Size:</label>
+                <input type="range" id="cubeSize" min="4" max="12" value="6" step="1">
+                <span id="cubeSizeValue">6</span>
+            </div>
+            <div class="control-group">
+                <label for="threshold">Heat Threshold:</label>
+                <input type="range" id="threshold" min="0" max="1" value="0.5" step="0.01">
+                <span id="thresholdValue">0.50</span>
+            </div>
+            <div class="control-group">
+                <label for="diffusivity">Thermal Diffusivity:</label>
+                <input type="range" id="diffusivity" min="0" max="0.2" value="0.05" step="0.005">
+                <span id="diffusivityValue">0.050</span>
+            </div>
+            <div class="control-group">
+                <button id="regenerate">Regenerate Data</button>
+                <button id="toggleRotation">Start Rotation</button>
+                <button id="toggleLabels">Show Labels</button>
+                <button id="toggleGradient">Hide Gradient</button>
+                <button id="toggleVolume">Hide Volume</button>
+            </div>
+            
+            <div class="control-group" style="margin-top: 15px; padding: 10px; background: #f0f0f0; border-radius: 5px;">
+                <p style="font-size: 12px; margin: 0; color: #666;">
+                    🔥 Bottom: 80°C (constant)<br>
+                    ❄️ Initial: 25°C everywhere else<br>
+                    📈 Watch heat flow upward over time
+                </p>
+            </div>
+        </div>
+        <div id="legend">
+            <h3>Heat Scale</h3>
+            <div id="colorBar"></div>
+            <div class="legend-labels">
+                <span>0°C</span>
+                <span>50°C</span>
+                <span>100°C</span>
+            </div>
+        </div>
+    </div>
+    <script type="module" src="js/main.js"></script>
+</body>
+</html>
