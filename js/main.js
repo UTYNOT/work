@@ -87,28 +87,62 @@ class HeatCube {
 
     generateHeatData() {
         this.heatData = [];
-        const initialTemp = 0.25; // All points start at 25°C (0.25 on 0-1 scale)
-        const hotTemp = 0.8; // 80°C (0.8 on 0-1 scale)
+        const time = this.simulationTime;
         
         for (let x = 0; x < this.cubeSize; x++) {
             this.heatData[x] = [];
             for (let y = 0; y < this.cubeSize; y++) {
                 this.heatData[x][y] = [];
                 for (let z = 0; z < this.cubeSize; z++) {
-                    // All points start at 25°C
-                    this.heatData[x][y][z] = initialTemp;
+                    // Normalize coordinates to [0, 1]
+                    const nx = x / (this.cubeSize - 1);
+                    const ny = y / (this.cubeSize - 1);
+                    const nz = z / (this.cubeSize - 1);
+                    
+                    // Formula-based heat generation with multiple wave components
+                    // Base: vertical gradient (heat rises from bottom)
+                    const baseGradient = 0.3 + (1 - nz) * 0.4;
+                    
+                    // Radial waves from center
+                    const cx = nx - 0.5;
+                    const cy = ny - 0.5;
+                    const radius = Math.sqrt(cx * cx + cy * cy);
+                    const radialWave = Math.sin(radius * 8 - time * 0.5) * 0.15;
+                    
+                    // Vertical waves
+                    const verticalWave = Math.sin(nz * 6 - time * 0.3) * 0.1;
+                    
+                    // Spiral pattern
+                    const angle = Math.atan2(cy, cx);
+                    const spiralWave = Math.sin(angle * 3 + nz * 5 - time * 0.4) * 0.12;
+                    
+                    // Pulsing center hotspot
+                    const centerDist = Math.sqrt(cx * cx + cy * cy + (nz - 0.5) * (nz - 0.5));
+                    const hotspot = Math.exp(-centerDist * 8) * Math.sin(time * 0.8) * 0.2;
+                    
+                    // Combine all components
+                    let heatValue = baseGradient + radialWave + verticalWave + spiralWave + hotspot;
+                    
+                    // Add corner heat sources that pulse
+                    const corners = [
+                        [0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0],
+                        [0, 0, 1], [1, 0, 1], [0, 1, 1], [1, 1, 1]
+                    ];
+                    corners.forEach(([kx, ky, kz]) => {
+                        const dx = nx - kx;
+                        const dy = ny - ky;
+                        const dz = nz - kz;
+                        const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+                        heatValue += Math.exp(-dist * 12) * Math.sin(time * 0.6 + kx + ky + kz) * 0.15;
+                    });
+                    
+                    // Clamp to valid range [0, 1]
+                    this.heatData[x][y][z] = Math.max(0, Math.min(1, heatValue));
                 }
             }
         }
         
-        // Set bottom plane (z=0) to 80°C - entire bottom is hot
-        for (let x = 0; x < this.cubeSize; x++) {
-            for (let y = 0; y < this.cubeSize; y++) {
-                this.heatData[x][y][0] = hotTemp;
-            }
-        }
-        
-        console.log('Heat data initialized: Bottom at 80°C, rest at 25°C');
+        console.log('Heat data generated using mathematical formulas');
     }
 
     getHeatColor(value) {
@@ -353,56 +387,65 @@ class HeatCube {
     }
 
     updateHeatDataLive() {
-        // Create a copy of current heat data
-        const newHeatData = [];
+        // Regenerate heat data using formulas with updated time
+        const time = this.simulationTime;
         
         for (let x = 0; x < this.cubeSize; x++) {
-            newHeatData[x] = [];
             for (let y = 0; y < this.cubeSize; y++) {
-                newHeatData[x][y] = [];
                 for (let z = 0; z < this.cubeSize; z++) {
-                    // Get current temperature
-                    const currentTemp = this.heatData[x][y][z];
+                    // Normalize coordinates to [0, 1]
+                    const nx = x / (this.cubeSize - 1);
+                    const ny = y / (this.cubeSize - 1);
+                    const nz = z / (this.cubeSize - 1);
                     
-                    // Get neighboring temperatures (with boundary conditions)
-                    const neighbors = [
-                        { dx: -1, dy: 0, dz: 0 },
-                        { dx: 1, dy: 0, dz: 0 },
-                        { dx: 0, dy: -1, dz: 0 },
-                        { dx: 0, dy: 1, dz: 0 },
-                        { dx: 0, dy: 0, dz: -1 },
-                        { dx: 0, dy: 0, dz: 1 }
+                    // Dynamic formula-based heat generation
+                    // Use diffusivity as a frequency modifier
+                    const freq = 1 + this.thermalDiffusivity * 10;
+                    
+                    // Base: vertical gradient with time modulation
+                    const baseGradient = 0.3 + (1 - nz) * 0.4 + Math.sin(time * 0.2) * 0.1;
+                    
+                    // Radial waves from center
+                    const cx = nx - 0.5;
+                    const cy = ny - 0.5;
+                    const radius = Math.sqrt(cx * cx + cy * cy);
+                    const radialWave = Math.sin(radius * 8 * freq - time * 0.5) * 0.15;
+                    
+                    // Vertical waves
+                    const verticalWave = Math.sin(nz * 6 * freq - time * 0.3) * 0.1;
+                    
+                    // Spiral pattern
+                    const angle = Math.atan2(cy, cx);
+                    const spiralWave = Math.sin(angle * 3 + nz * 5 - time * 0.4 * freq) * 0.12;
+                    
+                    // Pulsing center hotspot
+                    const centerDist = Math.sqrt(cx * cx + cy * cy + (nz - 0.5) * (nz - 0.5));
+                    const hotspot = Math.exp(-centerDist * 8) * Math.sin(time * 0.8) * 0.2;
+                    
+                    // Traveling wave through z-axis
+                    const travelWave = Math.sin(nz * 10 - time * freq) * 0.15;
+                    
+                    // Combine all components
+                    let heatValue = baseGradient + radialWave + verticalWave + spiralWave + hotspot + travelWave;
+                    
+                    // Add corner heat sources that pulse
+                    const corners = [
+                        [0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0],
+                        [0, 0, 1], [1, 0, 1], [0, 1, 1], [1, 1, 1]
                     ];
-                    
-                    let sumNeighborTemps = 0;
-                    let neighborCount = 0;
-                    
-                    neighbors.forEach(({ dx, dy, dz }) => {
-                        const nx = x + dx;
-                        const ny = y + dy;
-                        const nz = z + dz;
-                        if (nx >= 0 && nx < this.cubeSize &&
-                            ny >= 0 && ny < this.cubeSize &&
-                            nz >= 0 && nz < this.cubeSize) {
-                            sumNeighborTemps += this.heatData[nx][ny][nz];
-                            neighborCount++;
-                        }
+                    corners.forEach(([kx, ky, kz], idx) => {
+                        const dx = nx - kx;
+                        const dy = ny - ky;
+                        const dz = nz - kz;
+                        const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+                        heatValue += Math.exp(-dist * 12) * Math.sin(time * 0.6 * freq + idx) * 0.15;
                     });
-                    const avgNeighborTemp = neighborCount > 0 ? sumNeighborTemps / neighborCount : currentTemp;
-                    const laplacian = avgNeighborTemp - currentTemp;
-                    const deltaTemp = this.thermalDiffusivity * laplacian * 20;
-                    const newTemp = Math.max(0, Math.min(1, currentTemp + deltaTemp));
-                    newHeatData[x][y][z] = newTemp;
+                    
+                    // Clamp to valid range [0, 1]
+                    this.heatData[x][y][z] = Math.max(0, Math.min(1, heatValue));
                 }
             }
         }
-        for (let x2 = 0; x2 < this.cubeSize; x2++) {
-            for (let y2 = 0; y2 < this.cubeSize; y2++) {
-                newHeatData[x2][y2][0] = 0.8;
-            }
-        }
-        // Update the heat data
-        this.heatData = newHeatData;
     }
 
     updateVisualHeat() {
