@@ -11,20 +11,18 @@ class HeatCube {
         this.pointsGroup = null;
         this.linesGroup = null;
         this.labelsGroup = null;
-        this.volumeGroup = null;
         this.boundingBox = null;
-        this.cubeSize = 6; // Changed from 10 to 6
+        this.cubeSize = 8; // Fixed cube size
         this.heatData = [];
-        this.threshold = 0.5;
-        this.autoRotate = false; // Changed from true to false
+        this.threshold = 0;
+        this.autoRotate = false;
         this.showLabels = false;
-        this.showGradient = true;
-        this.showVolume = true;
-        this.volumeResolution = 1.0;
+        this.showGradient = false;
+        this.showPoints = true;
         this.lastUpdateTime = 0;
-        this.updateInterval = 0.2; // Increased from 0.1 to 0.2 for better performance
-        this.thermalDiffusivity = 0.05; // Controls heat transfer rate
-        this.simulationTime = 0; // Track total simulation time
+        this.updateInterval = 0.2;
+        this.thermalDiffusivity = 0.05;
+        this.simulationTime = 0;
         
         this.init();
         this.generateHeatData();
@@ -47,6 +45,7 @@ class HeatCube {
             1000
         );
         this.camera.position.set(15, 15, 15);
+        this.camera.lookAt(0, 0, 0);
 
         // Renderer setup
         const canvas = document.getElementById('canvas');
@@ -178,7 +177,7 @@ class HeatCube {
         const material = new THREE.LineBasicMaterial({ 
             vertexColors: true,
             transparent: true,
-            opacity: 0.1, // Reduced from 0.3 to 0.1
+            opacity: 0.02, // Made extremely subtle
             linewidth: 1
         });
 
@@ -193,9 +192,9 @@ class HeatCube {
         const material = new THREE.MeshPhongMaterial({
             color: color,
             transparent: true,
-            opacity: 0.08 + (avgHeat * 0.12), // Reduced opacity
+            opacity: 0.15 + (avgHeat * 0.2), // Increased opacity for better visibility
             emissive: color,
-            emissiveIntensity: avgHeat * 0.2, // Reduced emissive intensity
+            emissiveIntensity: avgHeat * 0.3,
             side: THREE.DoubleSide,
             depthWrite: false
         });
@@ -259,110 +258,56 @@ class HeatCube {
         if (this.labelsGroup) {
             this.scene.remove(this.labelsGroup);
         }
-        if (this.volumeGroup) {
-            this.scene.remove(this.volumeGroup);
-            // Dispose of old geometries and materials
-            this.volumeGroup.children.forEach(child => {
-                if (child.geometry) child.geometry.dispose();
-                if (child.material) child.material.dispose();
-            });
-        }
 
         this.cubeGroup = new THREE.Group();
         this.pointsGroup = new THREE.Group();
         this.linesGroup = new THREE.Group();
         this.labelsGroup = new THREE.Group();
-        this.volumeGroup = new THREE.Group();
 
         const spacing = 1.0;
-        const sphereGeometry = new THREE.SphereGeometry(0.15, 16, 16);
-
-        // Create volumetric heat flow boxes with optimized spacing
-        if (this.showVolume) {
-            // Use larger spacing to reduce number of boxes
-            for (let x = 0; x < this.cubeSize - 1; x += this.volumeResolution) {
-                for (let y = 0; y < this.cubeSize - 1; y += this.volumeResolution) {
-                    for (let z = 0; z < this.cubeSize - 1; z += this.volumeResolution) {
-                        const h1 = this.interpolateHeat(x, y, z, 0, 0, 0);
-                        const h2 = this.interpolateHeat(x + this.volumeResolution, y, z, 0, 0, 0);
-                        const h3 = this.interpolateHeat(x, y + this.volumeResolution, z, 0, 0, 0);
-                        const h4 = this.interpolateHeat(x, y, z + this.volumeResolution, 0, 0, 0);
-
-                        const avgHeat = (h1 + h2 + h3 + h4) / 4;
-
-                        if (avgHeat >= this.threshold * 0.7) { // Slightly lower threshold
-                            const offsetX = (x + this.volumeResolution / 2 - this.cubeSize / 2) * spacing;
-                            const offsetY = (y + this.volumeResolution / 2 - this.cubeSize / 2) * spacing;
-                            const offsetZ = (z + this.volumeResolution / 2 - this.cubeSize / 2) * spacing;
-
-                            const position = new THREE.Vector3(offsetX, offsetY, offsetZ);
-                            const volumeBox = this.createVolumetricBox(
-                                position, 
-                                spacing * this.volumeResolution, 
-                                h1, h2, h3, h4
-                            );
-                            this.volumeGroup.add(volumeBox);
-                        }
-                    }
-                }
-            }
-        }
-
-        // Create points and connections
+        const halfSize = this.cubeSize / 2;
+        const positions = [];
+        const colors = [];
+        const indices = [];
         for (let x = 0; x < this.cubeSize; x++) {
             for (let y = 0; y < this.cubeSize; y++) {
                 for (let z = 0; z < this.cubeSize; z++) {
                     const heatValue = this.heatData[x][y][z];
-                    
                     if (heatValue >= this.threshold) {
-                        const offsetX = (x - this.cubeSize / 2) * spacing;
-                        const offsetY = (y - this.cubeSize / 2) * spacing;
-                        const offsetZ = (z - this.cubeSize / 2) * spacing;
-                        
-                        const position = new THREE.Vector3(offsetX, offsetY, offsetZ);
-                        const color = this.getHeatColor(heatValue);
-
-                        // Create point sphere
-                        const sphereMaterial = new THREE.MeshPhongMaterial({
-                            color: color,
-                            emissive: color,
-                            emissiveIntensity: 0.5,
-                            transparent: true,
-                            opacity: 0.8
-                        });
-                        const sphere = new THREE.Mesh(sphereGeometry, sphereMaterial);
-                        sphere.position.copy(position);
-                        sphere.userData = { heatValue, x, y, z };
-                        this.pointsGroup.add(sphere);
-
-                        // Create temperature label (fewer labels)
+                        const px = (x - halfSize + 0.5) * spacing;
+                        const py = (y - halfSize + 0.5) * spacing;
+                        const pz = (z - halfSize + 0.5) * spacing;
+                        positions.push(px, py, pz);
+                        const c = this.getHeatColor(heatValue);
+                        colors.push(c.r, c.g, c.b);
+                        indices.push(x, y, z);
+                        // Optional labels for subset
                         if (this.showLabels && (x % 3 === 0 && y % 3 === 0 && z % 3 === 0)) {
                             const label = this.createTemperatureLabel(
-                                new THREE.Vector3(offsetX, offsetY + 0.5, offsetZ),
+                                new THREE.Vector3(px, py + 0.5, pz),
                                 heatValue
                             );
                             this.labelsGroup.add(label);
                         }
-
-                        // Create gradient connections to neighbors
+                        // Optional gradient lines
                         if (this.showGradient) {
                             const neighbors = [
                                 [x + 1, y, z],
                                 [x, y + 1, z],
                                 [x, y, z + 1]
                             ];
-
+                            const pos1 = new THREE.Vector3(px, py, pz);
+                            const col1 = this.getHeatColor(heatValue);
                             neighbors.forEach(([nx, ny, nz]) => {
                                 if (nx < this.cubeSize && ny < this.cubeSize && nz < this.cubeSize) {
                                     const neighborValue = this.heatData[nx][ny][nz];
                                     if (neighborValue >= this.threshold) {
-                                        const neighborPos = new THREE.Vector3(
-                                            (nx - this.cubeSize / 2) * spacing,
-                                            (ny - this.cubeSize / 2) * spacing,
-                                            (nz - this.cubeSize / 2) * spacing
-                                        );
-                                        const neighborColor = this.getHeatColor(neighborValue);
-                                        const line = this.createGradientLine(position, neighborPos, color, neighborColor);
+                                        const npx = (nx - halfSize + 0.5) * spacing;
+                                        const npy = (ny - halfSize + 0.5) * spacing;
+                                        const npz = (nz - halfSize + 0.5) * spacing;
+                                        const pos2 = new THREE.Vector3(npx, npy, npz);
+                                        const col2 = this.getHeatColor(neighborValue);
+                                        const line = this.createGradientLine(pos1, pos2, col1, col2);
                                         this.linesGroup.add(line);
                                     }
                                 }
@@ -372,11 +317,38 @@ class HeatCube {
                 }
             }
         }
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+        geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+        const size = 64;
+        const canvas = document.createElement('canvas');
+        canvas.width = size; canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        // Hard-edged disc texture to avoid blur
+        ctx.clearRect(0,0,size,size);
+        ctx.fillStyle = 'rgba(255,255,255,1)';
+        ctx.beginPath();
+        ctx.arc(size/2, size/2, size/2 * 0.85, 0, Math.PI*2);
+        ctx.fill();
+        const spriteTex = new THREE.CanvasTexture(canvas);
+        const material = new THREE.PointsMaterial({
+            size: 0.45,
+            map: spriteTex,
+            transparent: true,
+            vertexColors: true,
+            depthWrite: false,
+            blending: THREE.NormalBlending,
+            alphaTest: 0.5,
+            sizeAttenuation: true
+        });
+        const points = new THREE.Points(geometry, material);
+        points.userData.gridIndices = indices;
+        this.pointsGroup.add(points);
 
-        this.scene.add(this.volumeGroup);
-        this.scene.add(this.linesGroup);
-        this.scene.add(this.pointsGroup);
-        this.scene.add(this.labelsGroup);
+        this.cubeGroup.add(this.linesGroup);
+        this.cubeGroup.add(this.pointsGroup);
+        this.cubeGroup.add(this.labelsGroup);
+        this.cubeGroup.position.set(0, 0, 0);
         this.scene.add(this.cubeGroup);
     }
 
@@ -409,8 +381,6 @@ class HeatCube {
                         const nx = x + dx;
                         const ny = y + dy;
                         const nz = z + dz;
-                        
-                        // Check boundaries
                         if (nx >= 0 && nx < this.cubeSize &&
                             ny >= 0 && ny < this.cubeSize &&
                             nz >= 0 && nz < this.cubeSize) {
@@ -418,97 +388,74 @@ class HeatCube {
                             neighborCount++;
                         }
                     });
-                    
-                    // Heat diffusion equation (discrete Laplacian)
-                    // dT/dt = α * ∇²T
-                    // ∇²T ≈ (sum of neighbors - 6 * current) for 3D grid
                     const avgNeighborTemp = neighborCount > 0 ? sumNeighborTemps / neighborCount : currentTemp;
                     const laplacian = avgNeighborTemp - currentTemp;
-                    
-                    // Update temperature using heat equation
-                    const deltaTemp = this.thermalDiffusivity * laplacian;
-                    const newTemp = currentTemp + deltaTemp;
-                    
-                    // Clamp between 0 and 1
-                    newHeatData[x][y][z] = Math.max(0, Math.min(1, newTemp));
+                    const deltaTemp = this.thermalDiffusivity * laplacian * 20;
+                    const newTemp = Math.max(0, Math.min(1, currentTemp + deltaTemp));
+                    newHeatData[x][y][z] = newTemp;
                 }
             }
         }
-        
-        // Keep bottom plane at 80°C (constant heat source)
-        for (let x = 0; x < this.cubeSize; x++) {
-            for (let y = 0; y < this.cubeSize; y++) {
-                newHeatData[x][y][0] = 0.8; // Maintain 80°C at bottom
+        for (let x2 = 0; x2 < this.cubeSize; x2++) {
+            for (let y2 = 0; y2 < this.cubeSize; y2++) {
+                newHeatData[x2][y2][0] = 0.8;
             }
         }
-        
         // Update the heat data
         this.heatData = newHeatData;
     }
 
     updateVisualHeat() {
         // Update point colors and positions
-        if (this.pointsGroup) {
-            this.pointsGroup.children.forEach(sphere => {
-                const { x, y, z } = sphere.userData;
-                const newHeatValue = this.heatData[x][y][z];
-                sphere.userData.heatValue = newHeatValue;
-                
-                // Update color
-                const newColor = this.getHeatColor(newHeatValue);
-                sphere.material.color.copy(newColor);
-                sphere.material.emissive.copy(newColor);
-            });
+        if (this.pointsGroup && this.pointsGroup.children.length > 0) {
+            const points = this.pointsGroup.children[0];
+            const colors = points.geometry.getAttribute('color');
+            const indices = points.userData.gridIndices;
+            for (let i = 0; i < indices.length; i += 3) {
+                const x = indices[i], y = indices[i+1], z = indices[i+2];
+                const val = this.heatData[x][y][z];
+                const c = this.getHeatColor(val);
+                colors.setX(i/3, c.r);
+                colors.setY(i/3, c.g);
+                colors.setZ(i/3, c.b);
+            }
+            colors.needsUpdate = true;
         }
 
-        // Update volume boxes
-        if (this.volumeGroup && this.showVolume) {
-            this.volumeGroup.children.forEach(box => {
-                // Recalculate average heat for the box position
-                const pos = box.position;
-                const spacing = 1.0;
-                const x = (pos.x / spacing) + (this.cubeSize / 2);
-                const y = (pos.y / spacing) + (this.cubeSize / 2);
-                const z = (pos.z / spacing) + (this.cubeSize / 2);
-                
-                const h1 = this.interpolateHeat(x - this.volumeResolution/2, y - this.volumeResolution/2, z - this.volumeResolution/2, 0, 0, 0);
-                const h2 = this.interpolateHeat(x + this.volumeResolution/2, y - this.volumeResolution/2, z - this.volumeResolution/2, 0, 0, 0);
-                const h3 = this.interpolateHeat(x - this.volumeResolution/2, y + this.volumeResolution/2, z - this.volumeResolution/2, 0, 0, 0);
-                const h4 = this.interpolateHeat(x - this.volumeResolution/2, y - this.volumeResolution/2, z + this.volumeResolution/2, 0, 0, 0);
-                
-                const avgHeat = (h1 + h2 + h3 + h4) / 4;
-                box.userData.avgHeat = avgHeat;
-                
-                const newColor = this.getHeatColor(avgHeat);
-                box.material.color.copy(newColor);
-                box.material.emissive.copy(newColor);
-                box.material.opacity = 0.08 + (avgHeat * 0.12);
-            });
-        }
 
         // Remove gradient line update - keep lines static
         // Gradient lines will only change when regenerate is clicked
     }
 
     setupEventListeners() {
-        const cubeSizeSlider = document.getElementById('cubeSize');
-        const cubeSizeValue = document.getElementById('cubeSizeValue');
+        const toggleControlsBtn = document.getElementById('toggleControls');
+        const controlsPanel = document.getElementById('controls');
+        // Cube size controls removed; cube size is fixed
         const thresholdSlider = document.getElementById('threshold');
         const thresholdValue = document.getElementById('thresholdValue');
         const diffusivitySlider = document.getElementById('diffusivity');
         const diffusivityValue = document.getElementById('diffusivityValue');
+        const simTimeSlider = document.getElementById('simTime');
+        const simTimeValue = document.getElementById('simTimeValue');
         const regenerateBtn = document.getElementById('regenerate');
+        const resetSimBtn = document.getElementById('resetSim');
         const toggleRotationBtn = document.getElementById('toggleRotation');
+        const togglePointsBtn = document.getElementById('togglePoints');
         const toggleLabelsBtn = document.getElementById('toggleLabels');
         const toggleGradientBtn = document.getElementById('toggleGradient');
-        const toggleVolumeBtn = document.getElementById('toggleVolume');
+        // Volume toggle removed; volumetric rendering disabled
 
-        cubeSizeSlider.addEventListener('input', (e) => {
-            this.cubeSize = parseInt(e.target.value);
-            cubeSizeValue.textContent = this.cubeSize;
-            this.generateHeatData();
-            this.createHeatCube();
-        });
+        if (toggleControlsBtn && controlsPanel) {
+            toggleControlsBtn.addEventListener('click', () => {
+                if (controlsPanel.style.display === 'none') {
+                    controlsPanel.style.display = 'block';
+                } else {
+                    controlsPanel.style.display = 'none';
+                }
+            });
+        }
+
+        // No cube size slider; cube size remains fixed
 
         thresholdSlider.addEventListener('input', (e) => {
             this.threshold = parseFloat(e.target.value);
@@ -523,6 +470,29 @@ class HeatCube {
             });
         }
 
+        if (simTimeSlider) {
+            simTimeSlider.addEventListener('input', (e) => {
+                this.simulationTime = parseFloat(e.target.value);
+                simTimeValue.textContent = this.simulationTime.toFixed(1);
+                // Recalculate heat data based on time
+                this.generateHeatData();
+                for (let i = 0; i < this.simulationTime / this.updateInterval; i++) {
+                    this.updateHeatDataLive();
+                }
+                this.updateVisualHeat();
+            });
+        }
+
+        if (resetSimBtn) {
+            resetSimBtn.addEventListener('click', () => {
+                this.simulationTime = 0;
+                if (simTimeSlider) simTimeSlider.value = 0;
+                if (simTimeValue) simTimeValue.textContent = '0.0';
+                this.generateHeatData();
+                this.createHeatCube();
+            });
+        }
+
         regenerateBtn.addEventListener('click', () => {
             this.generateHeatData();
             this.createHeatCube();
@@ -534,6 +504,14 @@ class HeatCube {
             this.autoRotate = !this.autoRotate;
             this.controls.autoRotate = this.autoRotate;
             toggleRotationBtn.textContent = this.autoRotate ? 'Stop Rotation' : 'Start Rotation';
+        });
+
+        togglePointsBtn.addEventListener('click', () => {
+            this.showPoints = !this.showPoints;
+            if (this.pointsGroup) {
+                this.pointsGroup.visible = this.showPoints;
+            }
+            togglePointsBtn.textContent = this.showPoints ? 'Hide Points' : 'Show Points';
         });
 
         toggleLabelsBtn.addEventListener('click', () => {
@@ -553,17 +531,17 @@ class HeatCube {
             toggleGradientBtn.textContent = this.showGradient ? 'Hide Gradient' : 'Show Gradient';
         });
 
-        toggleVolumeBtn.addEventListener('click', () => {
-            this.showVolume = !this.showVolume;
-            this.createHeatCube();
-            toggleVolumeBtn.textContent = this.showVolume ? 'Hide Volume' : 'Show Volume';
-        });
+        // No volume toggle; no action required
     }
 
     updateTimeDisplay() {
-        const timeDisplay = document.getElementById('simulation-time');
-        if (timeDisplay) {
-            timeDisplay.textContent = `${(this.simulationTime).toFixed(1)} seconds`;
+        const simTimeValue = document.getElementById('simTimeValue');
+        const simTimeSlider = document.getElementById('simTime');
+        if (simTimeValue) {
+            simTimeValue.textContent = `${(this.simulationTime).toFixed(1)}`;
+        }
+        if (simTimeSlider) {
+            simTimeSlider.value = this.simulationTime;
         }
     }
 
@@ -587,19 +565,17 @@ class HeatCube {
             this.updateTimeDisplay();
         }
 
+        // Make labels face the camera
+        if (this.labelsGroup) {
+            this.labelsGroup.children.forEach(label => {
+                label.lookAt(this.camera.position);
+            });
+        }
 
+        this.controls.update();
+        this.renderer.render(this.scene, this.camera);
+    }
+}
 
-
-
-
-
-
-
-
-
-
-
-
-
-new HeatCube();// Initialize the application}    }        this.renderer.render(this.scene, this.camera);        this.controls.update();        }            });                label.lookAt(this.camera.position);            this.labelsGroup.children.forEach(label => {        if (this.labelsGroup) {// Initialize the application
+// Initialize the application
 new HeatCube();
