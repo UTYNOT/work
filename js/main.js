@@ -34,8 +34,8 @@ class HeatCube {
     init() {
         // Scene setup
         this.scene = new THREE.Scene();
-        this.scene.background = new THREE.Color(0x1a1a2e);
-        this.scene.fog = new THREE.Fog(0x1a1a2e, 10, 50);
+        this.scene.background = new THREE.Color(0x0a0a14);  // Lighter dark background for better contrast
+        this.scene.fog = new THREE.Fog(0x0a0a14, 15, 60);   // Extended fog range for visibility
 
         // Camera setup
         this.camera = new THREE.PerspectiveCamera(
@@ -54,6 +54,7 @@ class HeatCube {
             antialias: true,
             alpha: true 
         });
+        this.renderer.outputColorSpace = THREE.SRGBColorSpace;  // Proper gamma correction (Issue 6)
         this.renderer.setSize(window.innerWidth, window.innerHeight);
         this.renderer.setPixelRatio(window.devicePixelRatio);
 
@@ -64,21 +65,13 @@ class HeatCube {
         this.controls.autoRotate = this.autoRotate;
         this.controls.autoRotateSpeed = 1.0;
 
-        // Lighting
-        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+        // Minimal lighting for best NEON color display
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.1);
         this.scene.add(ambientLight);
 
-        const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
-        directionalLight.position.set(10, 10, 10);
-        this.scene.add(directionalLight);
-
-        const pointLight = new THREE.PointLight(0xffffff, 0.5);
-        pointLight.position.set(-10, -10, -10);
-        this.scene.add(pointLight);
-
         // Add grid helper
-        const gridHelper = new THREE.GridHelper(30, 30, 0x444444, 0x222222);
-        gridHelper.position.y = -this.cubeSize / 2 - 1;
+        const gridHelper = new THREE.GridHelper(30, 30, 0xffffff, 0xffffff);
+        gridHelper.position.z = 0; // Center the grid at z=0
         this.scene.add(gridHelper);
 
         // Handle window resize
@@ -136,8 +129,11 @@ class HeatCube {
                         heatValue += Math.exp(-dist * 12) * Math.sin(time * 0.6 + kx + ky + kz) * 0.15;
                     });
                     
-                    // Clamp to valid range [0, 1]
-                    this.heatData[x][y][z] = Math.max(0, Math.min(1, heatValue));
+                    // Clamp to valid range [0, 1], then apply power curve to boost bright values
+                    let clampedValue = Math.max(0, Math.min(1, heatValue));
+                    // Power curve: boosts mid-range values toward brighter end (issue 7)
+                    // Makes reds/yellows appear more often, reducing gray mid-range clustering
+                    this.heatData[x][y][z] = Math.pow(clampedValue, 0.7);
                 }
             }
         }
@@ -146,13 +142,13 @@ class HeatCube {
     }
 
     getHeatColor(value) {
-        // Blue -> Cyan -> Green -> Yellow -> Red
+        // Vibrant Blue -> Cyan -> Green -> Yellow -> Red
         const colors = [
-            new THREE.Color(0x0000ff), // Blue
-            new THREE.Color(0x00ffff), // Cyan
-            new THREE.Color(0x00ff00), // Green
-            new THREE.Color(0xffff00), // Yellow
-            new THREE.Color(0xff0000)  // Red
+            new THREE.Color().setHSL(0.60, 1.0, 0.65), // Bright Vibrant Blue
+            new THREE.Color().setHSL(0.50, 1.0, 0.60), // Bright Cyan
+            new THREE.Color().setHSL(0.33, 1.0, 0.65), // Bright Green
+            new THREE.Color().setHSL(0.16, 1.0, 0.65), // Bright Yellow
+            new THREE.Color().setHSL(0.00, 1.0, 0.65)  // Bright Vibrant Red
         ];
 
         const scaledValue = value * (colors.length - 1);
@@ -161,11 +157,6 @@ class HeatCube {
         const t = scaledValue - index;
 
         return new THREE.Color().lerpColors(colors[index], colors[nextIndex], t);
-    }
-
-    createBoundingBox() {
-        // Remove or comment out this entire method
-        // No longer needed
     }
 
     createTemperatureLabel(position, temperature) {
@@ -211,7 +202,7 @@ class HeatCube {
         const material = new THREE.LineBasicMaterial({ 
             vertexColors: true,
             transparent: true,
-            opacity: 0.02, // Made extremely subtle
+            opacity: 1, // Made extremely subtle
             linewidth: 1
         });
 
@@ -298,86 +289,204 @@ class HeatCube {
         this.linesGroup = new THREE.Group();
         this.labelsGroup = new THREE.Group();
 
-        const spacing = 1.0;
-        const halfSize = this.cubeSize / 2;
+        const spacing = 2.2;
+        const spacingZ = 4.4; // 2 times spacing for double z-axis spacing (cube proportions)
         const positions = [];
         const colors = [];
         const indices = [];
-        for (let x = 0; x < this.cubeSize; x++) {
-            for (let y = 0; y < this.cubeSize; y++) {
-                for (let z = 0; z < this.cubeSize; z++) {
-                    const heatValue = this.heatData[x][y][z];
+
+        // Create simple 8x8x4 rectangular box
+        for (let z = 0; z < 4; z++) {
+            for (let x = 0; x < 8; x++) {
+                for (let y = 0; y < 8; y++) {
+                    // Map to heat data grid (8x8x8)
+                    const heatX = x;
+                    const heatY = y;
+                    const heatZ = Math.floor((z / 4) * 8);
+                    
+                    const heatValue = this.heatData[heatX][heatY][heatZ];
+                    
                     if (heatValue >= this.threshold) {
-                        const px = (x - halfSize + 0.5) * spacing;
-                        const py = (y - halfSize + 0.5) * spacing;
-                        const pz = (z - halfSize + 0.5) * spacing;
+                        // Center the cube around origin
+                        const px = (x - 3.5) * spacing;
+                        const py = (y - 3.5) * spacing;
+                        const pz = (z - 1.5) * spacingZ;
+                        
                         positions.push(px, py, pz);
                         const c = this.getHeatColor(heatValue);
                         colors.push(c.r, c.g, c.b);
-                        indices.push(x, y, z);
-                        // Optional labels for subset
-                        if (this.showLabels && (x % 3 === 0 && y % 3 === 0 && z % 3 === 0)) {
+                        indices.push(heatX, heatY, heatZ);
+                        
+                        if (this.showLabels) {
                             const label = this.createTemperatureLabel(
                                 new THREE.Vector3(px, py + 0.5, pz),
                                 heatValue
                             );
                             this.labelsGroup.add(label);
                         }
-                        // Optional gradient lines
-                        if (this.showGradient) {
-                            const neighbors = [
-                                [x + 1, y, z],
-                                [x, y + 1, z],
-                                [x, y, z + 1]
-                            ];
-                            const pos1 = new THREE.Vector3(px, py, pz);
-                            const col1 = this.getHeatColor(heatValue);
-                            neighbors.forEach(([nx, ny, nz]) => {
-                                if (nx < this.cubeSize && ny < this.cubeSize && nz < this.cubeSize) {
-                                    const neighborValue = this.heatData[nx][ny][nz];
-                                    if (neighborValue >= this.threshold) {
-                                        const npx = (nx - halfSize + 0.5) * spacing;
-                                        const npy = (ny - halfSize + 0.5) * spacing;
-                                        const npz = (nz - halfSize + 0.5) * spacing;
-                                        const pos2 = new THREE.Vector3(npx, npy, npz);
-                                        const col2 = this.getHeatColor(neighborValue);
-                                        const line = this.createGradientLine(pos1, pos2, col1, col2);
-                                        this.linesGroup.add(line);
-                                    }
-                                }
-                            });
-                        }
                     }
                 }
             }
         }
-        const geometry = new THREE.BufferGeometry();
-        geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-        geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-        const size = 64;
-        const canvas = document.createElement('canvas');
-        canvas.width = size; canvas.height = size;
-        const ctx = canvas.getContext('2d');
-        // Hard-edged disc texture to avoid blur
-        ctx.clearRect(0,0,size,size);
-        ctx.fillStyle = 'rgba(255,255,255,1)';
-        ctx.beginPath();
-        ctx.arc(size/2, size/2, size/2 * 0.85, 0, Math.PI*2);
-        ctx.fill();
-        const spriteTex = new THREE.CanvasTexture(canvas);
-        const material = new THREE.PointsMaterial({
-            size: 0.45,
-            map: spriteTex,
-            transparent: true,
-            vertexColors: true,
-            depthWrite: false,
-            blending: THREE.NormalBlending,
-            alphaTest: 0.5,
-            sizeAttenuation: true
+
+        // Create instanced cubes
+        const cubeGeometry = new THREE.BoxGeometry(1.0, 1.0, 1.0);
+        const cubeMaterial = new THREE.MeshBasicMaterial({
+            transparent: false,
+            side: THREE.FrontSide
         });
-        const points = new THREE.Points(geometry, material);
-        points.userData.gridIndices = indices;
-        this.pointsGroup.add(points);
+        
+        let count = positions.length / 3;
+        const mesh = new THREE.InstancedMesh(cubeGeometry, cubeMaterial, count);
+        
+        const matrix = new THREE.Matrix4();
+        const color = new THREE.Color();
+        
+        for (let i = 0; i < count; i++) {
+            matrix.setPosition(positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]);
+            mesh.setMatrixAt(i, matrix);
+            
+            color.setRGB(colors[i * 3], colors[i * 3 + 1], colors[i * 3 + 2]);
+            mesh.setColorAt(i, color);
+        }
+        
+        mesh.instanceMatrix.needsUpdate = true;
+        mesh.instanceColor.needsUpdate = true;
+        mesh.userData.gridIndices = indices;
+        this.pointsGroup.add(mesh);
+
+        // Create filler cubes between main cubes to make the box appear denser
+        const fillerPositions = [];
+        const fillerColors = [];
+
+        // Helper to push a filler at position with averaged heat
+        const pushFiller = (fx, fy, fz, x, y, z, x2, y2, z2) => {
+            const hz1 = Math.floor((z / 4) * 8);
+            const hz2 = Math.floor((z2 / 4) * 8);
+            const heat = (
+                this.heatData[x][y][hz1] +
+                this.heatData[x2][y][hz1] +
+                this.heatData[x][y2][hz1] +
+                this.heatData[x2][y2][hz1] +
+                this.heatData[x][y][hz2] +
+                this.heatData[x2][y][hz2] +
+                this.heatData[x][y2][hz2] +
+                this.heatData[x2][y2][hz2]
+            ) / 8;
+            if (heat >= this.threshold) {
+                fillerPositions.push(fx, fy, fz);
+                const fc = this.getHeatColor(heat);
+                fillerColors.push(fc.r, fc.g, fc.b);
+            }
+        };
+
+        // Midpoints along X between adjacent main cubes (same y,z)
+        for (let z = 0; z < 4; z++) {
+            for (let y = 0; y < 8; y++) {
+                for (let x = 0; x < 8 - 1; x++) {
+                    const px = (x - 3.5) * spacing;
+                    const py = (y - 3.5) * spacing;
+                    const pz = (z - 1.5) * spacingZ;
+                    const pxNext = ((x + 1) - 3.5) * spacing;
+                    // Halfway point
+                    const fxMid = (px + pxNext) / 2;
+                    pushFiller(fxMid, py, pz, x, y, z, x + 1, y, z);
+                    // Quarter points (25% and 75%) to double density
+                    const fxQ1 = px + (pxNext - px) * 0.25;
+                    const fxQ3 = px + (pxNext - px) * 0.75;
+                    pushFiller(fxQ1, py, pz, x, y, z, x + 1, y, z);
+                    pushFiller(fxQ3, py, pz, x, y, z, x + 1, y, z);
+                }
+            }
+        }
+
+        // Midpoints along Y between adjacent main cubes (same x,z)
+        for (let z = 0; z < 4; z++) {
+            for (let x = 0; x < 8; x++) {
+                for (let y = 0; y < 8 - 1; y++) {
+                    const px = (x - 3.5) * spacing;
+                    const py = (y - 3.5) * spacing;
+                    const pz = (z - 1.5) * spacingZ;
+                    const pyNext = ((y + 1) - 3.5) * spacing;
+                    // Halfway point
+                    const fyMid = (py + pyNext) / 2;
+                    pushFiller(px, fyMid, pz, x, y, z, x, y + 1, z);
+                    // Quarter points (25% and 75%)
+                    const fyQ1 = py + (pyNext - py) * 0.25;
+                    const fyQ3 = py + (pyNext - py) * 0.75;
+                    pushFiller(px, fyQ1, pz, x, y, z, x, y + 1, z);
+                    pushFiller(px, fyQ3, pz, x, y, z, x, y + 1, z);
+                }
+            }
+        }
+
+        // Midpoints along Z between adjacent main cubes (same x,y)
+        for (let x = 0; x < 8; x++) {
+            for (let y = 0; y < 8; y++) {
+                for (let z = 0; z < 4 - 1; z++) {
+                    const px = (x - 3.5) * spacing;
+                    const py = (y - 3.5) * spacing;
+                    const pz = (z - 1.5) * spacingZ;
+                    const pzNext = ((z + 1) - 1.5) * spacingZ;
+                    // Halfway point
+                    const fzMid = (pz + pzNext) / 2;
+                    pushFiller(px, py, fzMid, x, y, z, x, y, z + 1);
+                    // Quarter points (25% and 75%)
+                    const fzQ1 = pz + (pzNext - pz) * 0.25;
+                    const fzQ3 = pz + (pzNext - pz) * 0.75;
+                    pushFiller(px, py, fzQ1, x, y, z, x, y, z + 1);
+                    pushFiller(px, py, fzQ3, x, y, z, x, y, z + 1);
+                }
+            }
+        }
+
+        // Centers of each cell (between x+1, y+1, z+1) to add body fillers
+        for (let z = 0; z < 4 - 1; z++) {
+            for (let x = 0; x < 8 - 1; x++) {
+                for (let y = 0; y < 8 - 1; y++) {
+                    const px = (x - 3.5) * spacing;
+                    const py = (y - 3.5) * spacing;
+                    const pz = (z - 1.5) * spacingZ;
+                    const pxNext = ((x + 1) - 3.5) * spacing;
+                    const pyNext = ((y + 1) - 3.5) * spacing;
+                    const pzNext = ((z + 1) - 1.5) * spacingZ;
+                    const fxMid = (px + pxNext) / 2;
+                    const fyMid = (py + pyNext) / 2;
+                    const fzMid = (pz + pzNext) / 2;
+                    pushFiller(fxMid, fyMid, fzMid, x, y, z, x + 1, y + 1, z + 1);
+                    // Add quarter-offset body fillers to double density
+                    const fxQ1 = px + (pxNext - px) * 0.25;
+                    const fxQ3 = px + (pxNext - px) * 0.75;
+                    const fyQ1 = py + (pyNext - py) * 0.25;
+                    const fyQ3 = py + (pyNext - py) * 0.75;
+                    const fzQ1 = pz + (pzNext - pz) * 0.25;
+                    const fzQ3 = pz + (pzNext - pz) * 0.75;
+                    // Place four quarter-point centers within the cell volume
+                    pushFiller(fxQ1, fyQ1, fzQ1, x, y, z, x + 1, y + 1, z + 1);
+                    pushFiller(fxQ3, fyQ1, fzQ1, x, y, z, x + 1, y + 1, z + 1);
+                    pushFiller(fxQ1, fyQ3, fzQ1, x, y, z, x + 1, y + 1, z + 1);
+                    pushFiller(fxQ3, fyQ3, fzQ3, x, y, z, x + 1, y + 1, z + 1);
+                }
+            }
+        }
+
+        if (fillerPositions.length > 0) {
+            const fillerGeometry = new THREE.BoxGeometry(0.5, 0.5, 0.5);
+            const fillerMaterial = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.6, side: THREE.FrontSide });
+            const fillerCount = fillerPositions.length / 3;
+            const fillerMesh = new THREE.InstancedMesh(fillerGeometry, fillerMaterial, fillerCount);
+
+            for (let i = 0; i < fillerCount; i++) {
+                matrix.setPosition(fillerPositions[i * 3], fillerPositions[i * 3 + 1], fillerPositions[i * 3 + 2]);
+                fillerMesh.setMatrixAt(i, matrix);
+                color.setRGB(fillerColors[i * 3], fillerColors[i * 3 + 1], fillerColors[i * 3 + 2]);
+                fillerMesh.setColorAt(i, color);
+            }
+
+            fillerMesh.instanceMatrix.needsUpdate = true;
+            fillerMesh.instanceColor.needsUpdate = true;
+            this.cubeGroup.add(fillerMesh);
+        }
 
         this.cubeGroup.add(this.linesGroup);
         this.cubeGroup.add(this.pointsGroup);
@@ -449,22 +558,22 @@ class HeatCube {
     }
 
     updateVisualHeat() {
-        // Update point colors and positions
+        // Update instanced cube colors
         if (this.pointsGroup && this.pointsGroup.children.length > 0) {
-            const points = this.pointsGroup.children[0];
-            const colors = points.geometry.getAttribute('color');
-            const indices = points.userData.gridIndices;
-            for (let i = 0; i < indices.length; i += 3) {
-                const x = indices[i], y = indices[i+1], z = indices[i+2];
-                const val = this.heatData[x][y][z];
-                const c = this.getHeatColor(val);
-                colors.setX(i/3, c.r);
-                colors.setY(i/3, c.g);
-                colors.setZ(i/3, c.b);
+            const mesh = this.pointsGroup.children[0];
+            if (mesh.isInstancedMesh) {
+                const indices = mesh.userData.gridIndices;
+                const color = new THREE.Color();
+                for (let i = 0; i < indices.length; i += 3) {
+                    const x = indices[i], y = indices[i+1], z = indices[i+2];
+                    const val = this.heatData[x][y][z];
+                    const c = this.getHeatColor(val);
+                    color.setRGB(c.r, c.g, c.b);
+                    mesh.setColorAt(i / 3, color);
+                }
+                mesh.instanceColor.needsUpdate = true;
             }
-            colors.needsUpdate = true;
         }
-
 
         // Remove gradient line update - keep lines static
         // Gradient lines will only change when regenerate is clicked
